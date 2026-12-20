@@ -17,3 +17,50 @@ def test_sitemap_urls_parsed():
     xml='''<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url><loc>https://example.com/</loc></url><url><loc>https://example.com/about</loc></url></urlset>'''
     assert sitemap_urls(xml)==["https://example.com/","https://example.com/about"]
+
+def page(title, imgs=""):
+    return (f'<html lang="en"><head><title>{title}</title></head>'
+            f'<body><h1>x</h1>{imgs}</body></html>')
+
+def test_duplicate_titles_flagged_on_both_pages():
+    from seo_auditor import audit_html, check_across_pages
+    results = [audit_html(page("Cabinet Handles - Merano Store India"), "https://x.test/a"),
+               audit_html(page("cabinet handles  -  merano store india"), "https://x.test/b"),
+               audit_html(page("Kitchen Utilities - Merano Store India"), "https://x.test/c")]
+    dups = check_across_pages(results)
+    assert len(dups) == 1
+    assert any("duplicate title" in i and "https://x.test/b" in i for i in results[0]["issues"])
+    assert any("duplicate title" in i and "https://x.test/a" in i for i in results[1]["issues"])
+    assert not any("duplicate" in i for i in results[2]["issues"])
+
+def test_missing_titles_are_not_duplicates():
+    from seo_auditor import audit_html, find_duplicate_titles
+    results = [audit_html("<html><body></body></html>", "https://x.test/a"),
+               audit_html("<html><body></body></html>", "https://x.test/b")]
+    assert find_duplicate_titles(results) == {}
+
+def test_alt_counts_in_summary():
+    from seo_auditor import audit_html, check_across_pages, site_summary
+    results = [audit_html(page("Page One Title For Testing Here", '<img src="a.jpg"><img src="b.jpg" alt="">'), "https://x.test/a"),
+               audit_html(page("Page Two Title For Testing Here", '<img src="c.jpg" alt="A handle">'), "https://x.test/b")]
+    summary = site_summary(results, check_across_pages(results))
+    assert summary["pages_missing_alt"] == {"https://x.test/a": 2}
+    assert summary["images_missing_alt_total"] == 2
+    assert summary["pages_checked"] == 2
+
+def test_sitemap_index_is_followed():
+    from seo_auditor import expand_sitemap
+    index = '''<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <sitemap><loc>https://x.test/pages.xml</loc></sitemap></sitemapindex>'''
+    child = '''<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url><loc>https://x.test/</loc></url><url><loc>https://x.test/</loc></url>
+    <url><loc>https://x.test/about</loc></url></urlset>'''
+    assert expand_sitemap(index, fetch_fn=lambda url: child) == ["https://x.test/", "https://x.test/about"]
+
+def test_image_locs_are_not_pages():
+    from seo_auditor import sitemap_urls
+    xml = '''<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+      xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+    <url><loc>https://x.test/products/handle</loc>
+    <image:image><image:loc>https://cdn.x.test/handle.jpg</image:loc></image:image></url></urlset>'''
+    assert sitemap_urls(xml) == ["https://x.test/products/handle"]
