@@ -5,10 +5,11 @@ signals I check first on client and e-commerce sites: title/description
 length, single H1, canonical, Open Graph, viewport, `lang`, and image alt text.
 
 Point it at a sitemap and it also checks across pages: **duplicate titles**
-(flagged on every page that shares one) and a **missing-alt summary** —
-how many images, on which pages. That cross-page check was suggested by
-Muhammad Imran on LinkedIn the morning I posted this tool; it shipped the
-same evening.
+(flagged on every page that shares one), a **missing-alt summary** — how
+many images, on which pages — and **sitemap/noindex contradictions**: pages
+your sitemap asks Google to index while their own meta robots tag says
+`noindex`. That cross-page check was suggested by Muhammad Imran on
+LinkedIn the morning I posted this tool; it shipped the same evening.
 
 Built by Manjeet Ahuja — full-stack web developer (WordPress/PHP/JavaScript,
 Next.js) and technical SEO specialist, Rajkot → Brisbane.
@@ -37,7 +38,13 @@ Duplicate titles:
     - https://...
 Images missing alt text: N across M pages:
   - https://...: 3
+In sitemap but noindex: K pages:
+  - https://...
 ```
+
+A `noindex` page that was never in the sitemap (thank-you, checkout) is
+not flagged — that is exactly where noindex belongs. It only becomes an
+issue when the sitemap and the page disagree.
 
 Exit code is non-zero when any page has issues — including a duplicate
 title — so it drops straight into CI and fails the build when a new page

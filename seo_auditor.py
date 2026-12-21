@@ -60,8 +60,13 @@ def audit_html(html: str, source: str = "") -> dict:
     if not p.meta.get("viewport"): issues.append("missing viewport meta")
     if not p.lang: issues.append("missing html lang attribute")
     if p.images_no_alt: issues.append(f"{p.images_no_alt}/{p.images} images missing alt text")
+    # robots can be split across "robots" and "googlebot" tags; either
+    # one saying noindex keeps the page out, so look at both
+    robots = ", ".join(filter(None, [p.meta.get("robots", ""),
+                                     p.meta.get("googlebot", "")])).lower()
     return {"source": source, "title": title, "title_length": len(title),
             "meta_description": desc, "h1": p.h1, "canonical": p.canonical,
+            "robots": robots,
             "images": p.images, "images_missing_alt": p.images_no_alt, "issues": issues}
 
 
@@ -134,14 +139,34 @@ def check_across_pages(results):
     return duplicates
 
 
-def site_summary(results, duplicates):
+def is_noindex(result):
+    directives = {d.strip() for d in result.get("robots", "").split(",")}
+    return bool(directives & {"noindex", "none"})
+
+
+def check_sitemap_noindex(results, sitemap_sources):
+    """A sitemap is a list of pages you want indexed. If one of them also
+    carries noindex, the two signals contradict each other — usually a
+    staging setting, a theme template, or a page that should have been
+    dropped from the sitemap months ago. Only flag it for sitemap pages:
+    a noindex thank-you page that was never in the sitemap is fine."""
+    flagged = []
+    for r in results:
+        if r["source"] in sitemap_sources and is_noindex(r):
+            r["issues"].append("in sitemap but meta robots says noindex")
+            flagged.append(r["source"])
+    return flagged
+
+
+def site_summary(results, duplicates, sitemap_noindex=()):
     """The two site-wide numbers I actually look at after a sitemap run."""
     missing_alt = {r["source"]: r["images_missing_alt"]
                    for r in results if r.get("images_missing_alt")}
     return {"pages_checked": len(results),
             "duplicate_titles": duplicates,
             "pages_missing_alt": missing_alt,
-            "images_missing_alt_total": sum(missing_alt.values())}
+            "images_missing_alt_total": sum(missing_alt.values()),
+            "sitemap_noindex": list(sitemap_noindex)}
 
 
 def print_summary(summary):
@@ -161,6 +186,11 @@ def print_summary(summary):
             print(f"  - {source}: {count}", file=sys.stderr)
     else:
         print("Every image has alt text.", file=sys.stderr)
+    if summary.get("sitemap_noindex"):
+        print(f"In sitemap but noindex: {len(summary['sitemap_noindex'])} pages:",
+              file=sys.stderr)
+        for source in summary["sitemap_noindex"]:
+            print(f"  - {source}", file=sys.stderr)
 
 
 def main(argv=None):
@@ -174,11 +204,13 @@ def main(argv=None):
         with open(args.file, encoding="utf-8", errors="replace") as f:
             results.append(audit_html(f.read(), args.file))
     urls = list(args.urls)
+    from_sitemap = set()
     if args.sitemap:
         try:
             xml = (open(args.sitemap, encoding="utf-8").read()
                    if not args.sitemap.startswith("http") else fetch(args.sitemap))
-            urls += expand_sitemap(xml)
+            from_sitemap = set(expand_sitemap(xml))
+            urls += from_sitemap
         except Exception as e:
             results.append({"source": args.sitemap, "error": str(e),
                             "issues": ["sitemap fetch/parse failed"]})
@@ -193,7 +225,8 @@ def main(argv=None):
     # duplicate itself, and --file runs shouldn't suddenly grow a summary
     if len(results) > 1:
         duplicates = check_across_pages(results)
-        print_summary(site_summary(results, duplicates))
+        noindex = check_sitemap_noindex(results, from_sitemap)
+        print_summary(site_summary(results, duplicates, noindex))
     print(json.dumps(results, indent=2))
     return 1 if any(r["issues"] for r in results) else 0
 
