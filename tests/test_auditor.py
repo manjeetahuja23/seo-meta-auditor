@@ -64,3 +64,23 @@ def test_image_locs_are_not_pages():
     <url><loc>https://x.test/products/handle</loc>
     <image:image><image:loc>https://cdn.x.test/handle.jpg</image:loc></image:image></url></urlset>'''
     assert sitemap_urls(xml) == ["https://x.test/products/handle"]
+
+def test_noindex_only_flagged_for_sitemap_pages():
+    from seo_auditor import audit_html, check_sitemap_noindex
+    html = page("Thank You For Your Order - Store").replace(
+        "</head>", '<meta name="robots" content="noindex, follow"></head>')
+    in_sitemap = audit_html(html, "https://x.test/thanks")
+    not_in = audit_html(html, "https://x.test/checkout/thanks")
+    # noindex on its own is not an issue — thank-you pages should have it
+    assert not any("noindex" in i for i in in_sitemap["issues"])
+    flagged = check_sitemap_noindex([in_sitemap, not_in], {"https://x.test/thanks"})
+    assert flagged == ["https://x.test/thanks"]
+    assert any("in sitemap but" in i for i in in_sitemap["issues"])
+    assert not any("in sitemap but" in i for i in not_in["issues"])
+
+def test_googlebot_none_counts_as_noindex():
+    from seo_auditor import audit_html, is_noindex
+    html = page("Some Page Title For Testing Here").replace(
+        "</head>", '<meta name="googlebot" content="none"></head>')
+    assert is_noindex(audit_html(html, "https://x.test/a"))
+    assert not is_noindex(audit_html(page("Another Page Title For Testing"), "https://x.test/b"))
